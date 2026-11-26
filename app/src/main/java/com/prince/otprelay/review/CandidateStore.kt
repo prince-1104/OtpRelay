@@ -15,9 +15,13 @@ class OtpCandidate(val token: String, val code: String, val sender: String,
 class CandidateStore(private val now: () -> Long) {
     private val key = ByteArray(32).also { SecureRandom().nextBytes(it) }
     private val seen = linkedMapOf<String, Long>()
+    // The candidate awaiting manual review, and separately the one being auto-forwarded,
+    // so an automatic arrival never replaces an OTP that is waiting for a deliberate tap.
     private var active: OtpCandidate? = null
+    private var forwarding: OtpCandidate? = null
 
-    @Synchronized fun offer(detection: DetectedOtp): String? {
+    /** Duplicate suppression is shared: a message is offered once, whichever slot it takes. */
+    @Synchronized fun offer(detection: DetectedOtp, automatic: Boolean = false): String? {
         prune()
         val fingerprint = fingerprint(detection)
         if (seen.containsKey(fingerprint)) return null
@@ -26,18 +30,20 @@ class CandidateStore(private val now: () -> Long) {
         seen[fingerprint] = time + DEDUP_MS
         val token = UUID.randomUUID().toString()
         val details = TransactionDetailsDetector().detect(detection.sms.sender, detection.sms.body, detection.code)
-        active = OtpCandidate(token, detection.code, detection.sms.sender, detection.recipient,
+        val candidate = OtpCandidate(token, detection.code, detection.sms.sender, detection.recipient,
             time + LIFETIME_MS, details.bank, details.amount)
+        if (automatic) forwarding = candidate else active = candidate
         return token
     }
 
     @Synchronized fun find(token: String): OtpCandidate? {
         prune()
-        return active?.takeIf { it.token == token }
+        return active?.takeIf { it.token == token } ?: forwarding?.takeIf { it.token == token }
     }
 
     @Synchronized fun discard(token: String) {
         if (active?.token == token) active = null
+        if (forwarding?.token == token) forwarding = null
         // Keep the fingerprint after cancellation/expiry so a replay does not notify again.
         prune()
     }
@@ -45,6 +51,7 @@ class CandidateStore(private val now: () -> Long) {
     private fun prune() {
         val time = now()
         if ((active?.expiresAt ?: Long.MAX_VALUE) <= time) active = null
+        if ((forwarding?.expiresAt ?: Long.MAX_VALUE) <= time) forwarding = null
         seen.entries.removeAll { it.value <= time }
     }
 

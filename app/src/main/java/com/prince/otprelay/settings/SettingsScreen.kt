@@ -32,10 +32,15 @@ fun SettingsScreen(
     onSave: () -> Unit,
     onRetry: () -> Unit,
     onHistory: () -> Unit,
+    onMaxAmount: (String) -> Unit,
+    onMaxSends: (String) -> Unit,
+    onHoldUnknownAmount: (Boolean) -> Unit,
+    /** Automatic sends in the last 24 hours; null while loading or unavailable. */
+    autoSentInLast24h: Int?,
     permissionContent: @Composable () -> Unit
 ) {
     val snackbar = remember { SnackbarHostState() }
-    var showPermissionDetails by remember { mutableStateOf(false) }
+    var showPermissionDetails by remember { mutableStateOf(true) }
     LaunchedEffect(state.message) {
         state.message?.let { snackbar.showSnackbar(it) }
     }
@@ -59,7 +64,7 @@ fun SettingsScreen(
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(8.dp))
                         }
-                        Text(if (state.saving) "Saving…" else "Save settings")
+                        Text(if (state.saving) "Saving…" else "Save forwarding settings")
                     }
                 }
             }
@@ -72,56 +77,94 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Text("OtpRelay", style = MaterialTheme.typography.headlineLarge)
-                Text("Settings", style = MaterialTheme.typography.titleLarge)
-                Text("Stored only on this device. No OTP codes or message history are stored.")
-                OutlinedButton(onClick = onHistory, modifier = Modifier.fillMaxWidth()) {
-                    Text("Manual verification history")
+                Text("Your OTPs, a simpler handoff.", style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Configure once. Forward automatically.", style = MaterialTheme.typography.bodyMedium)
+                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.large) {
+                    Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Private by design", style = MaterialTheme.typography.titleMedium)
+                        Text("Eligible OTPs go directly to your trusted number without a Send tap, unless a safety limit you set below holds one for manual review. Settings stay on this device.",
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
                 if (state.loading) {
                     CircularProgressIndicator()
                     Text("Loading settings…")
                 }
                 if (state.loadFailed) OutlinedButton(onClick = onRetry) { Text("Retry loading") }
-                Text("Trusted recipient", style = MaterialTheme.typography.titleMedium)
-                OutlinedTextField(
-                    value = state.recipient, onValueChange = onRecipient,
-                    modifier = Modifier.fillMaxWidth(), enabled = state.editable,
-                    label = { Text("Phone number") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    isError = state.errors.recipient != null,
-                    supportingText = { Text(state.errors.recipient ?: "Include + and the country code, or use 00. Leave empty only when detection is off.") }
-                )
-                Text("Approved bank senders", style = MaterialTheme.typography.titleMedium)
-                Text("Enter an exact sender ID or short code. Letters are saved in uppercase; hyphens are preserved. Approval does not verify a sender’s identity.")
-                if (state.senders.isEmpty()) Text("No approved senders yet. Add one before enabling detection.")
-                state.senders.sorted().forEach { sender ->
-                    OutlinedCard(Modifier.fillMaxWidth()) {
-                        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(sender, Modifier.weight(1f))
-                            TextButton(onClick = { onRemoveSender(sender) }, enabled = state.editable,
-                                modifier = Modifier.semantics { contentDescription = "Remove $sender" }) { Text("Remove") }
+                ConfigurationCard("01", "Trusted recipient", "Where OTPs will be forwarded automatically") {
+                    OutlinedTextField(
+                        value = state.recipient, onValueChange = onRecipient,
+                        modifier = Modifier.fillMaxWidth(), enabled = state.editable,
+                        label = { Text("Phone number") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        isError = state.errors.recipient != null,
+                        supportingText = { Text(state.errors.recipient ?: "Include + and the country code, or use 00. Leave empty only when detection is off.") }
+                    )
+                }
+                ConfigurationCard("02", "Approved senders", "Only messages from your saved list are checked") {
+                    Text("Enter an exact sender ID or short code. Letters are saved in uppercase; hyphens are preserved. Approval does not verify a sender’s identity.")
+                    if (state.senders.isEmpty()) Text("No approved senders yet. Add one before enabling detection.")
+                    state.senders.sorted().forEach { sender ->
+                        OutlinedCard(Modifier.fillMaxWidth()) {
+                            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(sender, Modifier.weight(1f))
+                                TextButton(onClick = { onRemoveSender(sender) }, enabled = state.editable,
+                                    modifier = Modifier.semantics { contentDescription = "Remove $sender" }) { Text("Remove") }
+                            }
                         }
                     }
+                    state.errors.senders?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    OutlinedTextField(
+                        value = state.senderDraft, onValueChange = onSenderDraft,
+                        modifier = Modifier.fillMaxWidth(), enabled = state.editable,
+                        label = { Text("Sender ID or short code") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                        isError = state.senderError != null,
+                        supportingText = { Text(state.senderError ?: "For example, VM-HDFCBK or 567890. Changes take effect after Save.") }
+                    )
+                    OutlinedButton(onClick = onAddSender, enabled = state.editable && state.senderDraft.isNotBlank()) { Text("Add sender") }
                 }
-                state.errors.senders?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                OutlinedTextField(
-                    value = state.senderDraft, onValueChange = onSenderDraft,
-                    modifier = Modifier.fillMaxWidth(), enabled = state.editable,
-                    label = { Text("Sender ID or short code") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                    isError = state.senderError != null,
-                    supportingText = { Text(state.senderError ?: "For example, VM-HDFCBK or 567890. Changes take effect after Save.") }
-                )
-                OutlinedButton(onClick = onAddSender, enabled = state.editable && state.senderDraft.isNotBlank()) { Text("Add sender") }
+                ConfigurationCard("03", "Auto-send safety limits", "An OTP over a limit waits for you to send it manually") {
+                    Text("Leave a field empty for no limit. A held OTP is never sent automatically: you get a review notification (or a popup while OtpRelay is open) and choose Send to Dad within two minutes.")
+                    OutlinedTextField(
+                        value = state.maxAmountDraft, onValueChange = onMaxAmount,
+                        modifier = Modifier.fillMaxWidth(), enabled = state.editable,
+                        label = { Text("Max amount to auto-send") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        isError = state.errors.maxAmount != null,
+                        supportingText = { Text(state.errors.maxAmount ?: "For example 5000. An OTP for a higher amount is held. Up to and including this amount is auto-sent.") }
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Ask me when the amount is not detected", Modifier.weight(1f))
+                        Switch(checked = state.holdUnknownAmount, onCheckedChange = onHoldUnknownAmount, enabled = state.editable,
+                            modifier = Modifier.semantics { contentDescription = "Ask me when the amount is not detected" })
+                    }
+                    Text("Applies only while a max amount is set. On: an OTP with no readable amount is held. Off: it is auto-sent as “amount : not provided”.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(
+                        value = state.maxSendsDraft, onValueChange = onMaxSends,
+                        modifier = Modifier.fillMaxWidth(), enabled = state.editable,
+                        label = { Text("Max auto-sends in 24 hours") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        isError = state.errors.maxSends != null,
+                        supportingText = { Text(state.errors.maxSends ?: "For example 10 or 20. Once reached, further OTPs are held until earlier sends are more than 24 hours old.") }
+                    )
+                    Text(when {
+                        autoSentInLast24h == null -> "Auto-sent in the last 24 hours: unavailable."
+                        state.savedMaxSends != null -> "Auto-sent in the last 24 hours: $autoSentInLast24h of ${state.savedMaxSends}."
+                        else -> "Auto-sent in the last 24 hours: $autoSentInLast24h (no limit saved)."
+                    }, style = MaterialTheme.typography.bodyMedium)
+                }
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Enable OTP detection", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                            Text("Auto-forward OTPs", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                             Switch(checked = state.detectionEnabled, onCheckedChange = onDetection, enabled = state.editable,
-                                modifier = Modifier.semantics { contentDescription = "Enable OTP detection" })
+                                modifier = Modifier.semantics { contentDescription = "Auto-forward OTPs" })
                         }
-                        Text("Applies after Save. Detection checks eligible incoming SMS only when this saved setting is on and SMS permission is granted. Android may still withhold OTP messages.")
-                        Text("Sending will always require an explicit user action.")
+                        Text("After Save, newly delivered OTPs from approved senders are automatically sent to the trusted number above, even while the app is in the background, unless a saved safety limit holds one for manual review. Receiving and sending SMS permissions are required.")
+                        Text("Carrier SMS charges may apply. Turn this off and save to stop future forwarding. Failed sends are not automatically retried.")
                     }
                 }
                 OutlinedButton(onClick = { showPermissionDetails = !showPermissionDetails },
@@ -129,7 +172,31 @@ fun SettingsScreen(
                     Text(if (showPermissionDetails) "Hide permissions & detection status" else "Permissions & detection status")
                 }
                 if (showPermissionDetails) permissionContent()
+                HorizontalDivider()
+                TextButton(onClick = onHistory, modifier = Modifier.fillMaxWidth()) {
+                    Text("Open manual verification history")
+                }
+                Text("Changes apply only after you save.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+    }
+}
+
+@Composable
+private fun ConfigurationCard(number: String, title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
+    OutlinedCard(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.medium) {
+                    Text(number, Modifier.padding(10.dp), style = MaterialTheme.typography.labelLarge)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium)
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            content()
         }
     }
 }

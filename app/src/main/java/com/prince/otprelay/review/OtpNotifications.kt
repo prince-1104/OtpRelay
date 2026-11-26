@@ -17,7 +17,8 @@ import com.prince.otprelay.R
 object OtpNotifications {
     private const val CHANNEL = "otp_review"
     private const val ID = 1001
-    private const val TEXT = "Possible bank OTP detected — tap to review."
+    // Shown only for an OTP held by a saved safety limit. Never contains the code or amount.
+    private const val TEXT = "An OTP was not auto-sent because of your safety limits — tap to review and send."
     private var currentTap: PendingIntent? = null
 
     fun available(context: Context): Boolean {

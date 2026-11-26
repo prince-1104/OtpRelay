@@ -8,7 +8,8 @@ import android.content.pm.PackageManager
 import android.provider.Telephony
 import androidx.core.content.ContextCompat
 import com.prince.otprelay.settings.SettingsRepository
-import com.prince.otprelay.review.CandidateSessions
+import com.prince.otprelay.settings.SenderIds
+import com.prince.otprelay.sending.AutoForwarder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -43,8 +44,13 @@ class SmsReceiver : BroadcastReceiver() {
                         DetectionStatusStore.report(DetectionStatus.INVALID_BROADCAST)
                         return@withTimeout
                     }
-                    if (MultipartSms.combine(parts) == null) {
+                    val sms = MultipartSms.combine(parts)
+                    if (sms == null) {
                         DetectionStatusStore.report(DetectionStatus.INVALID_BROADCAST)
+                        return@withTimeout
+                    }
+                    if (settings.approvedSenders.none { SenderIds.normalize(it) == sms.sender }) {
+                        DetectionStatusStore.report(DetectionStatus.UNAPPROVED_SENDER)
                         return@withTimeout
                     }
                     if (parts.any { !SmsFreshness.isFresh(it.timestampMillis, System.currentTimeMillis()) }) {
@@ -54,7 +60,9 @@ class SmsReceiver : BroadcastReceiver() {
                     val candidate = processor.candidate(parts, settings, hasSmsPermission(appContext))
                     if (candidate != null) {
                         DetectionStatusStore.report(DetectionStatus.LIKELY_OTP_OBSERVED)
-                        CandidateSessions.offer(appContext, candidate)
+                        AutoForwarder.forward(appContext, candidate)
+                    } else {
+                        DetectionStatusStore.report(DetectionStatus.NO_MATCHING_CODE)
                     }
                 }
             } catch (_: Exception) {

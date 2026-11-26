@@ -33,7 +33,7 @@ class OtpDetector {
             RegexOption.IGNORE_CASE
         )
         val reverse = Regex(
-            "$CODE\\s+(?:is|as)\\s+(?:(?:your|the)\\s+)?$KEYWORD",
+            "$CODE\\s+(?:is|as)\\s+(?:(?:your|the)\\s+)?(?:secret\\s+)?$KEYWORD",
             RegexOption.IGNORE_CASE
         )
     }

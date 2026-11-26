@@ -39,12 +39,13 @@ fun NotificationPermissionSection(activity: Activity, candidateToken: String?) {
     LaunchedEffect(candidateToken) { available = OtpNotifications.available(activity) }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("OTP review notifications", style = MaterialTheme.typography.titleMedium)
+            Text("Held OTP review notifications", style = MaterialTheme.typography.titleMedium)
+            Text("Used only when a saved safety limit holds an OTP instead of auto-sending it. Automatic sends post no notification.")
             Text(if (available) "Notifications are allowed. Alerts contain no OTP, sender, or recipient."
-                else "Notifications are off or blocked. Detection can continue; open this app to review a candidate before it expires.")
+                else "Notifications are off or blocked. A held OTP will not alert you; open this app to review it before it expires.")
             if (!available) {
                 if (Build.VERSION.SDK_INT >= 33 && (!requested || ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.POST_NOTIFICATIONS))) {
-                    Text("Allow private alerts so you can choose whether to review a detected code. Nothing is sent automatically.")
+                    Text("Allow private alerts so you can review and send a held OTP. A held OTP is never sent without your tap.")
                     OutlinedButton(onClick = { requested = true; launcher.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
                         Text("Allow notifications")
                     }
@@ -57,12 +58,12 @@ fun NotificationPermissionSection(activity: Activity, candidateToken: String?) {
                         .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName))
                 } catch (_: ActivityNotFoundException) { error = "Open your phone’s Settings app to check notifications." }
             }) { Text("Notification settings") }
-            Text("Candidates expire after two minutes and disappear if Android stops the app process. A new candidate replaces the previous one.")
+            Text("A held OTP expires after two minutes and disappears if Android stops the app process. A newer held OTP replaces the previous one.")
             if (candidateToken != null) {
                 Button(onClick = { activity.startActivity(OtpNotifications.reviewIntent(activity, candidateToken)) }) {
-                    Text("Review latest candidate")
+                    Text("Review held OTP")
                 }
-            } else Text("No candidate is currently available to review.")
+            } else Text("No held OTP is currently waiting for review.")
             error?.let { Text(it) }
         }
     }

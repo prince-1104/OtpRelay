@@ -9,6 +9,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.Alignment
+import android.os.SystemClock
+import kotlinx.coroutines.delay
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
@@ -22,6 +27,14 @@ fun ReviewScreen(state: ReviewState, onSend: (String, String) -> Unit, onCancel:
     var bank by remember(state.candidate?.token) { mutableStateOf(state.candidate?.bank.orEmpty()) }
     var amount by remember(state.candidate?.token) { mutableStateOf(state.candidate?.amount.orEmpty()) }
     var editDetails by remember(state.candidate?.token) { mutableStateOf(false) }
+    var remainingSeconds by remember(state.candidate?.token) { mutableStateOf(0L) }
+    LaunchedEffect(state.candidate?.token) {
+        val candidate = state.candidate ?: return@LaunchedEffect
+        do {
+            remainingSeconds = ((candidate.expiresAt - SystemClock.elapsedRealtime() + 999) / 1000).coerceAtLeast(0)
+            if (remainingSeconds > 0) delay(1000)
+        } while (remainingSeconds > 0)
+    }
     val preview = state.candidate?.let { SmsTextFormatter.format(bank, it.code, amount) }
     Dialog(onDismissRequest = { if (!state.busy) onCancel() }, properties = DialogProperties(
         securePolicy = SecureFlagPolicy.SecureOn, dismissOnClickOutside = false)) {
@@ -30,15 +43,27 @@ fun ReviewScreen(state: ReviewState, onSend: (String, String) -> Unit, onCancel:
            verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("Send this OTP?", style = MaterialTheme.typography.headlineSmall)
+            Text(when {
+                state.send.phase == SendPhase.SENT -> "OTP sent"
+                state.busy -> "Sending your OTP"
+                state.candidate != null -> "Review your OTP"
+                else -> "OTP review"
+            }, style = MaterialTheme.typography.headlineSmall)
             Text("Check the sender and recipient. A sender ID does not prove who sent the message.")
             if (state.loading) CircularProgressIndicator()
             state.candidate?.let { candidate ->
-                Text("Detected code", style = MaterialTheme.typography.titleMedium)
-                Text(candidate.code, style = MaterialTheme.typography.headlineLarge)
-                Text("Sender: ${candidate.sender}")
-                Text("Configured recipient: ${candidate.recipient}")
-                Text("Bank and amount are best-effort suggestions, not verified facts. Unknown details never block sending.")
+                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.large) {
+                    Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("ONE-TIME CODE", style = MaterialTheme.typography.labelMedium)
+                        Text(candidate.code, style = MaterialTheme.typography.headlineLarge,
+                            fontFamily = FontFamily.Monospace, letterSpacing = 4.sp)
+                        Text("Expires in ${remainingSeconds / 60}:${(remainingSeconds % 60).toString().padStart(2, '0')}",
+                            style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                Text("FROM  ${candidate.sender}", style = MaterialTheme.typography.labelLarge)
+                Text("TO  ${candidate.recipient}", style = MaterialTheme.typography.titleMedium)
                 TextButton(onClick = { editDetails = !editDetails }, enabled = !state.busy) {
                     Text(if (editDetails) "Hide optional details" else "Edit bank / amount (optional)")
                 }
@@ -56,9 +81,11 @@ fun ReviewScreen(state: ReviewState, onSend: (String, String) -> Unit, onCancel:
                 }
                 if (preview != null) {
                     Text("SMS preview", style = MaterialTheme.typography.titleMedium)
-                    Text(preview)
+                    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.medium) {
+                        Text(preview, Modifier.fillMaxWidth().padding(16.dp), style = MaterialTheme.typography.bodyLarge)
+                    }
                 }
-                Text("Expires after two minutes. Only this preview is sent. Carrier charges may apply. These fields are not saved to history.")
+                Text("Check suggested details before sending. Only this preview is sent. Carrier SMS charges may apply.", style = MaterialTheme.typography.bodySmall)
             }
             Text(when (state.send.phase) {
                 SendPhase.READY -> if (state.candidate != null) "Ready for your confirmation. No send is started automatically."
@@ -72,10 +99,10 @@ fun ReviewScreen(state: ReviewState, onSend: (String, String) -> Unit, onCancel:
                 SendPhase.UNKNOWN -> "Send result unknown. The SMS may have been sent. Delivery is not confirmed. Another send is blocked to avoid a duplicate."
             })
             state.message?.let { Text(it) }
-            permissionContent()
+            if (state.candidate != null && state.send.canAttempt) permissionContent()
         }
         if (state.candidate != null) Button(onClick = { onSend(bank, amount) },
-            enabled = !state.busy && state.send.canAttempt && sendPermissionGranted && preview != null,
+            enabled = !state.busy && state.send.canAttempt && sendPermissionGranted && preview != null && remainingSeconds > 0,
             modifier = Modifier.fillMaxWidth()) { Text(if (state.busy) "Sending…" else "Send to Dad") }
         OutlinedButton(onClick = onCancel, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
             Text(if (state.candidate == null) "Close" else "Cancel")

@@ -16,6 +16,12 @@ data class SettingsUiState(
     val senders: Set<String> = emptySet(),
     val senderDraft: String = "",
     val detectionEnabled: Boolean = false,
+    /** Text drafts of the optional safety limits. Blank means no limit. */
+    val maxAmountDraft: String = "",
+    val maxSendsDraft: String = "",
+    val holdUnknownAmount: Boolean = false,
+    /** The saved 24-hour limit, shown next to the live count. Unsaved drafts have no effect. */
+    val savedMaxSends: Int? = null,
     val loading: Boolean = true,
     val loadFailed: Boolean = false,
     val saving: Boolean = false,
@@ -40,7 +46,11 @@ class SettingsViewModel(private val repository: SettingsRepository) : ViewModel(
                 val settings = repository.settings.first()
                 mutableState.value = SettingsUiState(
                     recipient = settings.recipient, senders = settings.approvedSenders,
-                    detectionEnabled = settings.detectionEnabled, loading = false
+                    detectionEnabled = settings.detectionEnabled,
+                    maxAmountDraft = settings.maxAutoAmount?.toString().orEmpty(),
+                    maxSendsDraft = settings.maxAutoSendsPer24h?.toString().orEmpty(),
+                    holdUnknownAmount = settings.holdUnknownAmount,
+                    savedMaxSends = settings.maxAutoSendsPer24h, loading = false
                 )
             } catch (exception: Exception) {
                 if (exception is CancellationException) throw exception
@@ -54,6 +64,9 @@ class SettingsViewModel(private val repository: SettingsRepository) : ViewModel(
     fun senderDraftChanged(value: String) = edit { copy(senderDraft = value, senderError = null) }
     fun detectionChanged(value: Boolean) = edit { copy(detectionEnabled = value, errors = SettingsErrors()) }
     fun removeSender(value: String) = edit { copy(senders = senders - value, errors = errors.copy(senders = null)) }
+    fun maxAmountChanged(value: String) = edit { copy(maxAmountDraft = value, errors = errors.copy(maxAmount = null)) }
+    fun maxSendsChanged(value: String) = edit { copy(maxSendsDraft = value, errors = errors.copy(maxSends = null)) }
+    fun holdUnknownAmountChanged(value: Boolean) = edit { copy(holdUnknownAmount = value) }
 
     fun addSender() = edit {
         val normalized = SenderIds.normalize(senderDraft)
@@ -68,7 +81,9 @@ class SettingsViewModel(private val repository: SettingsRepository) : ViewModel(
     fun save() {
         val state = mutableState.value
         if (!state.editable) return
-        val errors = validateSettings(state.recipient, state.senders, state.detectionEnabled)
+        val errors = validateSettings(state.recipient, state.senders, state.detectionEnabled).copy(
+            maxAmount = AutoSendLimits.amountError(state.maxAmountDraft),
+            maxSends = AutoSendLimits.sendsError(state.maxSendsDraft))
         if (!errors.isValid || state.senderDraft.isNotBlank()) {
             mutableState.update { it.copy(errors = errors, message = "Check the highlighted fields before saving.",
                 senderError = if (state.senderDraft.isNotBlank()) "Add this sender or clear the field before saving." else it.senderError) }
@@ -76,13 +91,20 @@ class SettingsViewModel(private val repository: SettingsRepository) : ViewModel(
         }
         val settings = RelaySettings(
             if (state.recipient.isBlank()) "" else requireNotNull(PhoneNumbers.normalize(state.recipient)),
-            state.senders, state.detectionEnabled
+            state.senders, state.detectionEnabled,
+            // Blank drafts mean no limit; invalid drafts were rejected above.
+            maxAutoAmount = AutoSendLimits.amount(state.maxAmountDraft),
+            maxAutoSendsPer24h = AutoSendLimits.sends(state.maxSendsDraft),
+            holdUnknownAmount = state.holdUnknownAmount
         )
         mutableState.update { it.copy(saving = true, message = null) }
         viewModelScope.launch {
             try {
                 repository.save(settings)
                 mutableState.update { it.copy(saving = false, recipient = settings.recipient,
+                    maxAmountDraft = settings.maxAutoAmount?.toString().orEmpty(),
+                    maxSendsDraft = settings.maxAutoSendsPer24h?.toString().orEmpty(),
+                    savedMaxSends = settings.maxAutoSendsPer24h,
                     errors = SettingsErrors(), message = "Settings saved on this device.") }
             } catch (_: IOException) {
                 mutableState.update { it.copy(saving = false, message = "Could not save settings. Your edits are still here. Try again.") }

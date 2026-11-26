@@ -53,6 +53,53 @@ class SettingsRepositoryTest {
         } finally { scope.coroutineContext[Job]!!.cancelAndJoin() }
     }
 
+    @Test fun savesSafetyLimitsAcrossRecreationAndRemovesThemWhenCleared() = runTest {
+        val file = temporaryFolder.root.resolve("limits.preferences_pb")
+        val limited = RelaySettings("+442079460018", setOf("VM-HDFCBK"), true,
+            maxAutoAmount = 5000, maxAutoSendsPer24h = 10, holdUnknownAmount = true)
+        var scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val store = createStore(scope, file)
+            SettingsRepository(store).save(limited)
+            assertEquals(setOf("trusted_recipient", "approved_senders", "detection_enabled",
+                "max_auto_amount", "max_auto_sends_24h", "hold_unknown_amount"),
+                store.data.first().asMap().keys.map { it.name }.toSet())
+        } finally { scope.coroutineContext[Job]!!.cancelAndJoin() }
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val store = createStore(scope, file)
+            val repository = SettingsRepository(store)
+            assertEquals(limited, repository.settings.first())
+            // Each limit can be changed or cleared independently at any time.
+            repository.save(limited.copy(maxAutoAmount = 20000, maxAutoSendsPer24h = null))
+            assertEquals(20000L, repository.settings.first().maxAutoAmount)
+            assertNull(repository.settings.first().maxAutoSendsPer24h)
+            val cleared = limited.copy(maxAutoAmount = null, maxAutoSendsPer24h = null, holdUnknownAmount = false)
+            repository.save(cleared)
+            assertEquals(cleared, repository.settings.first())
+            assertEquals(setOf("trusted_recipient", "approved_senders", "detection_enabled"),
+                store.data.first().asMap().keys.map { it.name }.toSet())
+        } finally { scope.coroutineContext[Job]!!.cancelAndJoin() }
+    }
+
+    @Test fun invalidLimitsAreRejectedWithoutOverwritingExistingSettings() = runTest {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val repository = SettingsRepository(createStore(scope, temporaryFolder.root.resolve("badlimits.preferences_pb")))
+            val valid = RelaySettings("+442079460018", setOf("VM-HDFCBK"), true, maxAutoAmount = 5000, maxAutoSendsPer24h = 10)
+            repository.save(valid)
+            listOf(valid.copy(maxAutoAmount = 0), valid.copy(maxAutoAmount = -1),
+                valid.copy(maxAutoAmount = AutoSendLimits.MAX_AMOUNT + 1), valid.copy(maxAutoSendsPer24h = 0),
+                valid.copy(maxAutoSendsPer24h = AutoSendLimits.MAX_SENDS + 1)).forEach {
+                try {
+                    repository.save(it)
+                    fail("Invalid limits should be rejected")
+                } catch (_: IllegalArgumentException) { /* Expected. */ }
+            }
+            assertEquals(valid, repository.settings.first())
+        } finally { scope.coroutineContext[Job]!!.cancelAndJoin() }
+    }
+
     @Test fun invalidSaveDoesNotOverwriteExistingSettings() = runTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {

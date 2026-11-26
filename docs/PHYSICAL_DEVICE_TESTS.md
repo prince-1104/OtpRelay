@@ -1,5 +1,66 @@
 # OtpRelay physical Android device test checklist
 
+## Current automatic-forwarding checks (27 October 2026)
+
+The manual-review expectations below this section are historical and do not apply
+ to the automatic incoming-SMS flow.
+
+- [ ] Save the trusted test number, approved synthetic sender, and enabled
+  auto-forwarding; grant receive/send permissions and select a default SMS SIM.
+- [ ] Deliver a synthetic six-digit OTP. Exactly one SMS should submit without a
+  review popup, notification tap or Send button, foreground and background.
+- [ ] Deliver distinct second/third OTPs while previous sent callbacks are pending.
+  Each should submit independently; duplicate delivery must not resubmit a message.
+- [ ] Verify the latest result shows Sending, Sent, Failed or Result unknown
+  accurately. A failed/unknown attempt must never auto-retry.
+- [ ] Disable and save; subsequent arrivals must not send. Change recipient and
+  save; only new arrivals should use the new number. Old messages are not replayed.
+- [ ] Revoke send permission, remove the SIM or unset the SMS default: forwarding
+  must fail without a popup or retry. Restoring permission must not replay old OTPs.
+- [ ] Check configuration with large fonts, keyboard open and dark mode.
+
+## Auto-send safety limits (26 November 2026, NOT RUN)
+
+Use synthetic messages and a recipient you control. Sections of the historical
+checklist below that describe the review dialog apply again to held OTPs only.
+
+- [ ] SBI Card wording: deliver `482619 is the OTP for Trxn. of INR 1507.00 at
+  TestShop with your credit card ending 0000.` from an approved sender. The
+  forwarded SMS must read `... amount : 1507`, not `not provided`.
+- [ ] No limits saved (all three empty/off): ICICI, Axis, RBL and SBI style
+  messages auto-send exactly as before, with no notification or popup.
+- [ ] Save max amount `5000`. Amounts 4999 and 5000 auto-send. Amount 5001 is not
+  sent; a generic notification appears, and the status reads "held: above your
+  saved max amount". Tap the notification, check the dialog, tap Send to Dad:
+  exactly one SMS is sent.
+- [ ] With OtpRelay open and unlocked, an over-limit OTP opens the review dialog
+  directly. With another app in front or the phone locked, only the notification
+  appears and no activity launches by itself.
+- [ ] Unknown amount, max amount saved, switch off: a message without a readable
+  amount auto-sends as `amount : not provided`. Switch on and saved: the same
+  message is held. With no max amount saved the switch has no effect.
+- [ ] Save max auto-sends `3`. Deliver four distinct OTPs: three auto-send, the
+  fourth is held with the 24-hour status. The card shows `3 of 3`. A manual Send
+  to Dad of the held OTP does not change the count.
+- [ ] Swipe the app away or reboot between messages: the 24-hour count is kept.
+  Raise the limit and save: the next OTP auto-sends again. Clear the field and
+  save: no limit applies.
+- [ ] Revoke SMS sending permission and deliver an OTP: the blocked attempt must
+  not increase the 24-hour count.
+- [ ] Burst: deliver an over-limit OTP, then under-limit OTPs while the first is
+  still waiting. The under-limit OTPs auto-send, the held dialog/notification
+  stays valid, and Send to Dad works while an automatic result is still pending.
+- [ ] Deliver two over-limit OTPs in quick succession: only the newer one is
+  reviewable (documented single held slot). Let a held OTP pass two minutes:
+  sending becomes unavailable and nothing is sent.
+- [ ] Deny notifications, then deliver an over-limit OTP with another app in
+  front: nothing is sent and no alert appears; opening OtpRelay within two minutes
+  shows the review dialog.
+- [ ] Invalid limit entries (`0`, `5,000`, `50.5`, letters, `1001` sends) are
+  rejected on Save with a field error and leave saved settings unchanged.
+
+## Historical manual-review checklist
+
 Status: **NOT RUN**. Host tests do not replace these checks. Record device/Android
 version, build/commit, installer, SIM count/default, and pass/fail/blocked results.
 Do not record real OTPs, full recipient numbers, message bodies, or unredacted
@@ -167,3 +228,19 @@ Leave unchecked until exercised; this checklist is not evidence of device execut
 - [ ] Restart the app: notes and verified flags persist. Mark/unmark verified,
   delete individual records, cancel Clear history, then confirm Clear history.
   Uninstall deletes notes. No OTP or raw SMS is persisted with notes.
+
+## Repeated OTP and refreshed configuration regression (27 October 2026)
+
+- [ ] Leave the first synthetic OTP review open. Deliver a second, then a third
+  distinct eligible message. Each latest code replaces the prior dialog; Back
+  must not reveal an older review. Repeat after Cancel and after a send result.
+- [ ] Deliver another candidate while a confirmed send is pending. Keep the send
+  result intact until completion/timeout, then review the latest unexpired code.
+  No additional SMS should be submitted without another confirmation.
+- [ ] Lock/unlock and background/resume during replacement. No locked-screen code,
+  duplicate popup, or automatic background launch should occur.
+- [ ] Check expiry countdown, keyboard, large fonts, narrow screens and dark mode.
+  Send and Cancel must remain accessible with optional details expanded.
+- [ ] Confirm configuration cards, sender removal, Save feedback, and expanded
+  permissions/status. An unapproved synthetic sender and an approved non-OTP
+  message should show their distinct payload-free status reasons.

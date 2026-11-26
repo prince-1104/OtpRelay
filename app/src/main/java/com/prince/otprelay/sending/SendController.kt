@@ -25,7 +25,8 @@ enum class SendFailure(val explanation: String) {
 }
 
 data class SendState(val phase: SendPhase = SendPhase.READY,
-    val attempt: String? = null, val failure: SendFailure? = null, val retryBlocked: Boolean = false) {
+    val attempt: String? = null, val failure: SendFailure? = null, val retryBlocked: Boolean = false,
+    val automatic: Boolean = false) {
     val inProgress get() = phase == SendPhase.PREPARING || phase == SendPhase.SENDING
     val canAttempt get() = !retryBlocked && (phase == SendPhase.READY || phase == SendPhase.FAILED)
 }
@@ -37,13 +38,21 @@ class SendController {
 
     @Synchronized fun state(token: String) = mutableStates.value[token] ?: SendState()
 
-    /** Must only be called in response to the review screen's Send to Dad tap. */
-    @Synchronized fun begin(token: String): String? {
-        if (!state(token).canAttempt || mutableStates.value.values.any { it.inProgress }) return null
+    /**
+     * Automatic arrivals may submit distinct candidates while earlier callbacks are pending.
+     * A confirmed manual send waits only for another manual send, so an automatic send that
+     * is still awaiting its callback cannot block a held OTP from being sent by hand.
+     */
+    @Synchronized fun begin(token: String, automatic: Boolean = false): String? {
+        if (!state(token).canAttempt ||
+            (!automatic && mutableStates.value.values.any { it.inProgress && !it.automatic })) return null
         val entries = mutableStates.value.toMutableMap()
-        while (entries.size >= 64) entries.remove(entries.keys.first())
+        while (entries.size >= 64) {
+            val completed = entries.entries.firstOrNull { !it.value.inProgress } ?: return null
+            entries.remove(completed.key)
+        }
         val attempt = UUID.randomUUID().toString()
-        entries[token] = SendState(SendPhase.PREPARING, attempt)
+        entries[token] = SendState(SendPhase.PREPARING, attempt, automatic = automatic)
         mutableStates.value = entries
         return attempt
     }

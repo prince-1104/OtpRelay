@@ -83,6 +83,35 @@ class CandidateStoreTest {
         assertNotNull(store.find(current))
     }
 
+    @Test fun automaticCandidateDoesNotReplaceOneHeldForReview() {
+        val held = store.offer(detection())!!
+        val first = store.offer(detection(timestamp = 43), automatic = true)!!
+        assertNotNull(store.find(held))
+        assertNotNull(store.find(first))
+        store.discard(first)
+        assertNull(store.find(first))
+        // A second automatic arrival reuses the automatic slot and still leaves the review alone.
+        val second = store.offer(detection(timestamp = 44), automatic = true)!!
+        assertEquals(held, store.find(held)!!.token)
+        assertEquals(second, store.find(second)!!.token)
+        // A newer held OTP replaces only the held one.
+        val newerHeld = store.offer(detection(timestamp = 45))!!
+        assertNull(store.find(held))
+        assertNotNull(store.find(newerHeld))
+        assertNotNull(store.find(second))
+    }
+
+    @Test fun duplicateSuppressionAndExpiryAreSharedAcrossBothSlots() {
+        val automatic = store.offer(detection(), automatic = true)!!
+        assertNull(store.offer(detection()))
+        assertNull(store.offer(detection(), automatic = true))
+        val held = store.offer(detection(timestamp = 43))!!
+        assertNull(store.offer(detection(timestamp = 43), automatic = true))
+        time += CandidateStore.LIFETIME_MS
+        assertNull(store.find(automatic))
+        assertNull(store.find(held))
+    }
+
     @Test fun dedupCacheIsBoundedAndKeepsRecentEntries() {
         repeat(CandidateStore.MAX_SEEN + 1) { store.offer(detection(timestamp = it.toLong())) }
         assertNull(store.offer(detection(timestamp = CandidateStore.MAX_SEEN.toLong())))

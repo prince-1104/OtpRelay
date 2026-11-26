@@ -5,6 +5,18 @@ import org.junit.Test
 
 /** All bodies and sender IDs below are invented test fixtures. */
 class OtpDetectorTest {
+    @Test fun recognizesAxisSecretOtpWithoutMatchingTransactionNumbers() {
+        val detector = OtpDetector()
+        val sender = "AX-AXISBK-T"
+        val approved = setOf(sender)
+        val body = "123456 is SECRET OTP for txn of INR 2456.00 on Axis Bank card XX0000 at TEST SHOP on 06-11-26 12:36:10. OTP valid for 5 mins. Please do not share this OTP."
+        assertEquals("123456", detector.findCode(sender, body, approved))
+        assertEquals("123456", detector.findCode(sender, "123456 is your secret OTP for txn.", approved))
+        assertNull(detector.findCode("OTHER", body, approved))
+        assertNull(detector.findCode(sender, "Reference 123456. Please do not share your SECRET OTP.", approved))
+        assertNull(detector.findCode(sender, "123456 is SECRET OTP. 654321 is SECRET OTP.", approved))
+    }
+
     private val detector = OtpDetector()
     private val approved = setOf("VM-TESTBK", "567890")
 

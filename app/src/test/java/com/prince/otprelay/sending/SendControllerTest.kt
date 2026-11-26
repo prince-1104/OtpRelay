@@ -111,6 +111,24 @@ class SendControllerTest {
         assertEquals(SendPhase.SENDING, controller.state("candidate").phase)
     }
 
+    @Test fun pendingAutomaticSendDoesNotBlockAManualSendButAnotherManualSendDoes() {
+        val auto = controller.begin("auto", automatic = true)!!
+        assertTrue(controller.submitted("auto", auto))
+        assertTrue(controller.state("auto").automatic)
+        // A held OTP can be sent by hand while the automatic callback is still pending.
+        val manual = controller.begin("held")!!
+        assertFalse(controller.state("held").automatic)
+        assertTrue(controller.submitted("held", manual))
+        // Two confirmed manual sends at once stay blocked, in either phase.
+        assertNull(controller.begin("second-held"))
+        assertTrue(controller.result("held", manual, null))
+        assertNotNull(controller.begin("second-held"))
+        // The automatic flag survives result transitions and never allows a second attempt.
+        assertTrue(controller.result("auto", auto, null))
+        assertTrue(controller.state("auto").automatic)
+        assertNull(controller.begin("auto", automatic = true))
+    }
+
     @Test fun definitiveFailureReleasesGlobalInFlightGuardWithoutAutoRetry() {
         val old = controller.begin("candidate")!!
         controller.submitted("candidate", old)

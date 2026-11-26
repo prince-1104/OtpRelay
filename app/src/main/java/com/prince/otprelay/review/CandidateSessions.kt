@@ -14,8 +14,9 @@ object CandidateSessions {
     private val mutableToken = MutableStateFlow<String?>(null)
     val token = mutableToken.asStateFlow()
 
-    @Synchronized fun offer(context: Context, detection: DetectedOtp) {
-        val id = store.offer(detection) ?: return
+    /** Holds a candidate for manual review and posts the generic review notification. */
+    @Synchronized fun offer(context: Context, detection: DetectedOtp): String? {
+        val id = store.offer(detection) ?: return null
         expiry?.cancel()
         mutableToken.value = id
         val app = context.applicationContext
@@ -25,7 +26,15 @@ object CandidateSessions {
             discard(app, id)
         }
         OtpNotifications.show(app, id)
+        return id
     }
+
+    /**
+     * Stages a candidate for an immediate automatic send. It never becomes the review
+     * token and posts no notification, so a held review is left untouched. The caller
+     * discards it once submitted; it also expires with the normal candidate lifetime.
+     */
+    @Synchronized fun offerAutomatic(detection: DetectedOtp): String? = store.offer(detection, automatic = true)
 
     fun find(id: String): OtpCandidate? = store.find(id)
 

@@ -10,6 +10,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.*
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.prince.otprelay.ui.theme.OtpRelayTheme
 import com.prince.otprelay.sending.ConfirmedSmsSender
@@ -23,12 +27,19 @@ class ReviewActivity : ComponentActivity() {
     private val model: ReviewViewModel by viewModels { ReviewViewModel.Factory(applicationContext, token) }
     private var unlocked by mutableStateOf(false)
     private var sendPermission by mutableStateOf(false)
+    private val replacementGate = ReviewPresentationGate()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
         lifecycle.addObserver(ForegroundUnlockObserver(this, ::refreshUnlockedReview))
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                combine(CandidateSessions.token, SendSessions.controller.states) { latest, _ -> latest }
+                    .collect { presentReplacement(it) }
+            }
+        }
         setContent {
             OtpRelayTheme {
                 val state by model.state.collectAsStateWithLifecycle()
@@ -46,6 +57,20 @@ class ReviewActivity : ComponentActivity() {
         unlocked = !getSystemService(KeyguardManager::class.java).isDeviceLocked
         sendPermission = ConfirmedSmsSender.permissionGranted(this)
         if (unlocked) model.refresh() else model.hide()
+        presentReplacement(CandidateSessions.token.value)
+    }
+
+    private fun presentReplacement(latest: String?) {
+        if (isFinishing) return
+        if (replacementGate.takeReplacement(token, latest, SendSessions.controller.state(token).inProgress,
+                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+                !getSystemService(KeyguardManager::class.java).isDeviceLocked,
+                latest != null && CandidateSessions.find(latest) != null)) {
+            // A fresh ViewModel keeps the new code separate from the previous send result.
+            startActivity(OtpNotifications.reviewIntent(this, requireNotNull(latest)))
+            model.hide()
+            finish()
+        }
     }
 
     override fun onPause() {

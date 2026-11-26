@@ -73,12 +73,19 @@ fun SmsPermissionSection(activity: Activity, status: DetectionStatus) {
             Text("Android can withhold or delay OTP broadcasts, including for hours. Permission does not guarantee bank OTP access. OtpRelay cannot know that an undelivered message existed and will not report it as detected.")
             Text(when (status) {
                 DetectionStatus.WAITING -> "No eligible OTP has been observed in this app process. A missing broadcast does not prove that no OTP arrived."
-                DetectionStatus.LIKELY_OTP_OBSERVED -> "An approved, delivered SMS with likely OTP context was observed in this app process. Its body was discarded; a candidate may be available briefly for review."
+                DetectionStatus.LIKELY_OTP_OBSERVED -> "An approved, delivered SMS with likely OTP context was observed in this app process. Its body was discarded; automatic forwarding checks follow."
+                DetectionStatus.AUTO_FORWARD_STARTED -> "An eligible OTP was submitted for automatic forwarding. Check the send result below."
+                DetectionStatus.AUTO_FORWARD_BLOCKED -> "Automatic forwarding could not start. Check SMS sending permission, the default SIM and the send result below. No automatic retry."
                 DetectionStatus.INVALID_BROADCAST -> "A malformed incoming SMS broadcast was ignored. No detection was reported for it."
+                DetectionStatus.UNAPPROVED_SENDER -> "Last received SMS: sender not approved. Compare the complete sender ID in your SMS app with your saved list, including its prefix and hyphens."
+                DetectionStatus.NO_MATCHING_CODE -> "Last approved SMS: no unambiguous six-digit OTP matched. The message may use unsupported wording or a different code length."
                 DetectionStatus.STALE_MESSAGE -> "An old or uncertain-timestamp SMS was ignored. Android may delay OTP delivery; no candidate was created."
                 DetectionStatus.PROCESSING_UNAVAILABLE -> "An incoming broadcast could not be processed. No detection was reported for it."
+                DetectionStatus.HELD_OVER_AMOUNT -> "Last OTP held: its amount is above your saved max amount. Nothing was sent automatically. Open the review notification and tap Send to Dad within two minutes to send it."
+                DetectionStatus.HELD_UNKNOWN_AMOUNT -> "Last OTP held: no amount could be read and you chose to be asked in that case. Nothing was sent automatically. Open the review notification and tap Send to Dad within two minutes to send it."
+                DetectionStatus.HELD_DAILY_LIMIT -> "Last OTP held: your saved limit of automatic sends in 24 hours is reached, or the count could not be read. Nothing was sent automatically. Open the review notification and tap Send to Dad within two minutes to send it."
             })
-            Text("Status is temporary and contains no SMS content. Only Send to Dad on the review screen can submit an SMS; nothing is sent automatically.")
+            Text("Status is temporary and contains no SMS content. When saved auto-forwarding is enabled, eligible OTPs are sent to your trusted number without a review popup, except those held by a saved safety limit.")
             Text("Contacts, inbox history and sent-message history: no access requested.")
         }
     }

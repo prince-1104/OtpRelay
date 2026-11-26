@@ -35,8 +35,9 @@ class TransactionDetailsDetector {
             "AXIS" to Regex("\\bAxis Bank\\b", RegexOption.IGNORE_CASE),
             "RBL" to Regex("\\bRBL(?:\\s+Bank)?\\b", RegexOption.IGNORE_CASE)
         )
+        // "tr?xn\.?" also covers the abbreviated "Trxn." wording used by SBI Card.
         val contextualAmount = Regex(
-            "\\b(?:for|amount(?:\\s+is)?|transaction(?:\\s+of)?|txn(?:\\s+of)?|payment(?:\\s+of)?|purchase(?:\\s+of)?|pay(?:ing)?)\\s*[:=]?\\s*(?:INR|Rs\\.?|₹)\\s*([0-9][0-9,]*(?:\\.[0-9]+)?)(?![A-Za-z0-9,]|\\.[0-9])",
+            "\\b(?:for|amount(?:\\s+is)?|transaction(?:\\s+of)?|tr?xn\\.?(?:\\s+of)?|payment(?:\\s+of)?|purchase(?:\\s+of)?|pay(?:ing)?)\\s*[:=]?\\s*(?:INR|Rs\\.?|₹)\\s*([0-9][0-9,]*(?:\\.[0-9]+)?)(?![A-Za-z0-9,]|\\.[0-9])",
             RegexOption.IGNORE_CASE
         )
     }

@@ -55,6 +55,64 @@ class SettingsViewModelTest {
         assertTrue(SettingsRepository(store).settings.first().detectionEnabled)
     }
 
+    @Test fun safetyLimitsValidateSaveReloadAndCanBeCleared() = runTest(dispatcher) {
+        val store = TestStore()
+        val model = SettingsViewModel(SettingsRepository(store))
+        models.put("settings", model)
+        advanceUntilIdle()
+        model.recipientChanged("+44 20 7946 0018")
+        model.senderDraftChanged("vm-hdfcbk")
+        model.addSender()
+        model.detectionChanged(true)
+        // Invalid drafts block the whole save; nothing is written.
+        listOf("0", "-5", "5,000", "50.5", "abc", "1234567890123").forEach { bad ->
+            model.maxAmountChanged(bad)
+            model.save()
+            assertNotNull(bad, model.uiState.value.errors.maxAmount)
+        }
+        model.maxAmountChanged("")
+        listOf("0", "1001", "2.5", "ten").forEach { bad ->
+            model.maxSendsChanged(bad)
+            model.save()
+            assertNotNull(bad, model.uiState.value.errors.maxSends)
+        }
+        assertTrue(store.data.value.asMap().isEmpty())
+        model.maxAmountChanged(" 05000 ")
+        model.maxSendsChanged("10")
+        model.holdUnknownAmountChanged(true)
+        assertNull(model.uiState.value.errors.maxAmount)
+        // Unsaved drafts have no effect on the displayed saved limit.
+        assertNull(model.uiState.value.savedMaxSends)
+        model.save()
+        advanceUntilIdle()
+        assertEquals("5000", model.uiState.value.maxAmountDraft)
+        assertEquals(10, model.uiState.value.savedMaxSends)
+        val saved = SettingsRepository(store).settings.first()
+        assertEquals(5000L, saved.maxAutoAmount)
+        assertEquals(10, saved.maxAutoSendsPer24h)
+        assertTrue(saved.holdUnknownAmount)
+        // A fresh view model loads the saved limits back into the fields.
+        val reloaded = SettingsViewModel(SettingsRepository(store))
+        models.put("reloaded", reloaded)
+        advanceUntilIdle()
+        assertEquals("5000", reloaded.uiState.value.maxAmountDraft)
+        assertEquals("10", reloaded.uiState.value.maxSendsDraft)
+        assertTrue(reloaded.uiState.value.holdUnknownAmount)
+        assertEquals(10, reloaded.uiState.value.savedMaxSends)
+        // Blank fields remove the limits again.
+        reloaded.maxAmountChanged("")
+        reloaded.maxSendsChanged("  ")
+        reloaded.holdUnknownAmountChanged(false)
+        reloaded.save()
+        advanceUntilIdle()
+        val cleared = SettingsRepository(store).settings.first()
+        assertNull(cleared.maxAutoAmount)
+        assertNull(cleared.maxAutoSendsPer24h)
+        assertFalse(cleared.holdUnknownAmount)
+        assertNull(reloaded.uiState.value.savedMaxSends)
+        assertTrue(cleared.detectionEnabled)
+    }
+
     @Test fun saveFailureRetainsEditsAndCanBeRetried() = runTest(dispatcher) {
         val store = TestStore()
         val model = SettingsViewModel(SettingsRepository(store))

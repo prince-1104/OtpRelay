@@ -26,6 +26,20 @@ class TransactionDetailsDetectorTest {
         }
     }
 
+    @Test fun recognizesAbbreviatedTrxnWordingUsedBySbiCard() {
+        // Invented fixture in the SBI Card layout: "Trxn." with a trailing dot.
+        val body = "482619 is the OTP for Trxn. of INR 1507.00 at TestShop with your credit card ending 0000. " +
+            "OTP is valid for 8 mins. Do not share it with anyone - SBI Card"
+        val details = detector.detect("VK-SBICRD-T", body, "482619")
+        assertEquals("SBI", details.bank)
+        assertEquals("1507", details.amount)
+        assertEquals("482619", OtpDetector().findCode("VK-SBICRD-T", body, setOf("VK-SBICRD-T")))
+        listOf("Trxn of INR 1,507.50" to "1507.5", "Txn. of Rs. 899" to "899", "trxn. INR 20" to "20",
+            "txn of INR 2456.00" to "2456").forEach { (text, expected) ->
+            assertEquals(text, expected, detector.detect("VM-TESTBK", "Synthetic OTP 482619 $text", "482619").amount)
+        }
+    }
+
     @Test fun unrelatedNumbersBalancesAndAmbiguousAmountsAreNotGuessed() {
         listOf("Synthetic OTP 482619 reference 899", "Synthetic OTP 482619. Balance Rs. 899",
             "Synthetic OTP 482619. Balance of INR 899", "Synthetic OTP 482619 for INR 10 or payment of INR 20",

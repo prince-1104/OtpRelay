@@ -29,7 +29,7 @@ fun SendPermissionSection(activity: Activity, onGrantedChanged: (Boolean) -> Uni
         granted = ConfirmedSmsSender.permissionGranted(activity)
         requested = true
         rationale = ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.SEND_SMS)
-        // Permission grant NEVER resumes or initiates a send. A new Send to Dad tap is required.
+        // Permission grant NEVER resumes or initiates a send. Only future eligible arrivals can auto-forward.
         onGrantedChanged(granted)
     }
     val owner = LocalLifecycleOwner.current
@@ -48,7 +48,7 @@ fun SendPermissionSection(activity: Activity, onGrantedChanged: (Boolean) -> Uni
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("SMS sending permission", style = MaterialTheme.typography.titleMedium)
-            Text(if (granted) "Granted. Only Send to Dad submits an outgoing SMS. Carrier SMS charges may apply."
+            Text(if (granted) "Granted. Saved auto-forwarding sends new eligible OTPs to your trusted number. Carrier SMS charges may apply."
                 else "Not granted. Sending is blocked. Allow SMS permission in Android Settings > Apps > OtpRelay > Permissions. Your installer or device may restrict this permission.")
             if (!granted && (!requested || rationale)) {
                 OutlinedButton(onClick = { requested = true; request.launch(Manifest.permission.SEND_SMS) }) {
